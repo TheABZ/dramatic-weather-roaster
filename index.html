@@ -14,7 +14,10 @@
   <header class="masthead">
     <div class="wrap masthead-inner">
       <a class="brand" href="./"><span class="brand-icon" aria-hidden="true">ϟ</span> Dramatic Weather Roaster</a>
-      <span class="edition">THE FORECAST, WITH FEELINGS.</span>
+      <div class="units" role="group" aria-label="Weather units">
+        <button type="button" aria-pressed="true" data-unit="C">°C</button>
+        <button type="button" aria-pressed="false" data-unit="F">°F</button>
+      </div>
     </div>
   </header>
 
@@ -37,6 +40,7 @@
                 <span class="search-icon" aria-hidden="true"></span>
               </button>
             </div>
+            <ul id="suggestions" class="suggestions" role="listbox" aria-label="City suggestions" hidden></ul>
           </form>
           <p class="eyebrow control-label">QUICK PICKS</p>
           <div class="cities" id="cities">
@@ -46,7 +50,12 @@
             <button type="button" aria-pressed="false">Tokyo</button>
             <button type="button" aria-pressed="false">Dubai</button>
           </div>
+          <div id="recents" hidden>
+            <p class="eyebrow control-label">RECENT</p>
+            <div class="cities" id="recent"></div>
+          </div>
           <button class="location-button" id="locate" type="button"><span aria-hidden="true">◎</span> Roast My Exact Location</button>
+          <button id="compare" class="outline" type="button" aria-controls="battle" aria-expanded="false" disabled>Compare Two Cities</button>
           <p class="request-status" id="request-status" role="status"></p>
         </section>
         <section class="panel level-panel" aria-labelledby="level-heading">
@@ -61,23 +70,34 @@
       </aside>
 
       <div class="report" id="report">
+        <section id="battle" class="panel" hidden aria-labelledby="battle-title">
+          <div class="section-heading">
+            <h2 id="battle-title">City Battle</h2>
+            <button class="outline" type="button" id="close-battle">Close ×</button>
+          </div>
+          <form id="rival-form" role="search" aria-label="Opponent city">
+            <label class="sr-only" for="rival">Opponent city</label>
+            <div class="search-row">
+              <input id="rival" type="search" placeholder="Find an opponent…" autocomplete="off" maxlength="100" required>
+              <button class="search-button" type="submit">Compare</button>
+            </div>
+            <ul id="rival-results" class="suggestions" role="listbox" aria-label="Opponent suggestions" hidden></ul>
+          </form>
+          <div class="cities" id="opponents"></div>
+          <p class="request-status" id="battle-status" role="status"></p>
+          <div id="scores"></div>
+          <p id="battle-verdict" role="status"></p>
+        </section>
         <article class="weather-card panel" aria-labelledby="place">
           <div class="hero">
             <div class="hero-copy">
               <p class="eyebrow report-label"><i></i><span id="source">LOADING WEATHER</span></p>
               <h2 id="place">Lagos</h2>
               <p class="region" id="region">Nigeria</p>
-              <div class="temperature"><span id="temperature">—</span><span class="degree">°C</span></div>
+              <div class="temperature"><span id="temperature">—</span><span id="degree" class="degree">°C</span></div>
               <p class="condition"><strong id="condition">Checking the forecast</strong><span id="feels"></span></p>
             </div>
-            <div class="weather-art" aria-hidden="true">
-              <div class="orb">
-                <span class="eye eye-left"></span><span class="eye eye-right"></span><span class="mouth"></span>
-              </div>
-              <div class="art-cloud"><b></b><b></b><b></b></div>
-              <div class="art-rain"><b></b><b></b><b></b></div>
-              <span class="spark spark-top">✦</span><span class="spark spark-bottom">✧</span>
-            </div>
+            <canvas id="mascot" class="weather-art" width="480" height="480" aria-hidden="true"></canvas>
           </div>
           <dl class="metrics">
             <div><dt>HUMIDITY</dt><dd id="humidity">—</dd></div>
@@ -86,10 +106,21 @@
             <div><dt>UV INDEX</dt><dd id="uv">—</dd></div>
           </dl>
           <div class="roast">
-            <p class="eyebrow roast-label"><span aria-hidden="true">✷</span> THE ROAST</p>
+            <div class="section-heading">
+              <p class="eyebrow roast-label"><span aria-hidden="true">✷</span> THE ROAST</p>
+              <button id="reroll" type="button" class="outline" disabled>New Roast (Re-Roll)</button>
+            </div>
             <blockquote id="roast">The atmosphere is preparing a statement.</blockquote>
             <p id="roast-detail"></p>
           </div>
+          <section class="timeline" aria-labelledby="timeline-title">
+            <div class="section-heading">
+              <h2 id="timeline-title">Hourly Regret Timeline</h2>
+              <span class="eyebrow">NEXT 12 HOURS · LOCAL TIME</span>
+            </div>
+            <ol id="hours" tabindex="0" aria-label="Hourly temperature and rain probability"></ol>
+            <p id="window" class="window"></p>
+          </section>
         </article>
 
         <section class="panel checklist" aria-labelledby="checklist-heading">
@@ -102,8 +133,8 @@
         </section>
 
         <div class="sharing">
-          <button id="copy" type="button" disabled><span aria-hidden="true">▢</span> Copy Roast Card</button>
-          <button id="download" type="button" disabled><span aria-hidden="true">↓</span> Download Roast Image</button>
+          <button id="copy" type="button" disabled><span aria-hidden="true">▢</span> Copy Roast Text</button>
+          <button id="download" type="button" disabled><span aria-hidden="true">↓</span> Download Roast Card (PNG)</button>
         </div>
         <p class="share-status" id="share-status" role="status"></p>
         <p class="sr-only" id="report-status" role="status"></p>

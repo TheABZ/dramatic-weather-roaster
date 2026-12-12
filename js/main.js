@@ -1,93 +1,288 @@
-import { conditionName, weatherForCity, weatherForCoordinates } from './weather-api.js';
-import { metric, roastWeather } from './roast-engine.js';
+import {
+  conditionName, placeKey, suggestCities, weatherForCity, weatherForCoordinates, weatherForPlace,
+} from './weather-api.js';
+import { metric, misery, roastWeather, speed, temperature } from './roast-engine.js';
+import { downloadCard, drawMascot, roastText } from './share-card.js';
 
 const byId = id => document.getElementById(id);
 const show = (id, text) => { byId(id).textContent = text; };
 const cityButtons = [...byId('cities').querySelectorAll('button')];
-const themes = {
-  heat: { banner: '#ffd565', accent: '#ad3c24' },
-  rain: { banner: '#b9d0e4', accent: '#315171' },
-  haze: { banner: '#d8cf8c', accent: '#5b4c1f' },
-  clear: { banner: '#ace0cc', accent: '#155c52' },
-  cold: { banner: '#d2d4f5', accent: '#464782' },
-};
-
-let latest;
-let activeRequest = 0;
+const unitButtons = document.querySelectorAll('[data-unit]');
+const recentKey = 'roaster:recent';
+let unit = 'C';
 let level = document.querySelector('input[name="level"]:checked').value;
-let animation;
+let roll = 0;
+let latest;
+let opponent;
+let card;
+let primaryRequest = 0;
+let rivalRequest = 0;
+let recent = [];
 
-function sourceLabel(place, weather) {
-  if (!weather.demo) return 'LIVE WEATHER';
-  return weather.demo === place.name ? 'DEMO WEATHER' : `DEMO WEATHER · ${weather.demo.toUpperCase()} PRESET`;
+try {
+  const stored = JSON.parse(localStorage.getItem(recentKey));
+  if (Array.isArray(stored)) {
+    recent = stored.filter(place => place && typeof place.name === 'string' &&
+      Number.isFinite(place.latitude) && Number.isFinite(place.longitude)).slice(0, 5);
+  }
+} catch { /* Private browsing can restrict storage. */ }
+
+function element(tag, text) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  return node;
+}
+
+function remember(place) {
+  recent = [place, ...recent.filter(item => placeKey(item) !== placeKey(place))].slice(0, 5);
+  try {
+    localStorage.setItem(recentKey, JSON.stringify(recent));
+  } catch { /* Recent cities still work in this tab. */ }
+  renderRecent();
+}
+
+function renderRecent() {
+  byId('recents').hidden = recent.length === 0;
+  byId('recent').replaceChildren(...recent.map(place => {
+    const sameName = recent.some(other => other !== place && place.name === other.name);
+    const button = element('button', sameName ? `${place.name}, ${place.region}` : place.name);
+    button.title = `${place.region} · ${place.latitude}, ${place.longitude}`;
+    button.dataset.placeKey = placeKey(place);
+    button.addEventListener('click', () => selectCity(place));
+    return button;
+  }));
+}
+
+function setupSearch(input, list, choose) {
+  let timer;
+  let version = 0;
+  let active = -1;
+  let matches = [];
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-controls', list.id);
+
+  function close() {
+    clearTimeout(timer);
+    version++;
+    active = -1;
+    matches = [];
+    list.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+  }
+
+  function submit(selection) {
+    close();
+    if (!selection) return;
+    input.value = '';
+    choose(selection);
+  }
+
+  async function search(query, request) {
+    let results;
+    let message = 'No cities found.';
+    try {
+      results = await suggestCities(query);
+    } catch (error) {
+      message = error.message;
+      results = [];
+    }
+    if (request !== version) return;
+    matches = results;
+    list.replaceChildren(...results.map((place, i) => {
+      const item = element('li', '');
+      item.id = `${list.id}-${i}`;
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', 'false');
+      item.append(element('strong', place.name), element('small', place.region),
+        element('small', `${place.latitude.toFixed(3)}°, ${place.longitude.toFixed(3)}°`));
+      item.addEventListener('mousedown', event => event.preventDefault());
+      item.addEventListener('click', () => submit(place));
+      return item;
+    }));
+    if (!matches.length) list.append(element('li', message));
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+  }
+
+  close();
+  input.addEventListener('input', () => {
+    close();
+    const query = input.value.trim();
+    if (query.length >= 2) timer = setTimeout(() => search(query, version), 250);
+  });
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !list.hidden) {
+      event.preventDefault();
+      close();
+    }
+    if (!matches.length || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    active = active < 0 && step < 0 ? matches.length - 1 : (active + step + matches.length) % matches.length;
+    [...list.children].forEach((item, i) => item.setAttribute('aria-selected', String(i === active)));
+    input.setAttribute('aria-activedescendant', list.children[active].id);
+    list.children[active].scrollIntoView({ block: 'nearest' });
+  });
+  input.addEventListener('blur', close);
+  input.form.addEventListener('submit', event => {
+    event.preventDefault();
+    submit(matches[active] ?? input.value.trim());
+  });
+}
+
+function makeCard({ place, weather }) {
+  return {
+    name: place.name, region: place.region, source: weather.demo ? 'DEMO WEATHER' : 'LIVE WEATHER',
+    temp: temperature(weather.temperature, unit),
+    condition: conditionName(weather.code),
+    feels: Number.isFinite(weather.feels) ? `Feels like ${temperature(weather.feels, unit)}` : 'Feels like unavailable',
+    metrics: [
+      ['Humidity', metric(weather.humidity, '%')], ['Wind', speed(weather.wind, unit)],
+      ['Rain chance', metric(weather.rain, '%')], ['UV index', metric(weather.uv)],
+    ],
+    roast: roastWeather(weather, level, roll, unit),
+  };
+}
+
+function renderTimeline({ hours, rain: currentRain, time }) {
+  const valid = hours.filter(hour => Number.isFinite(hour.temperature) && Number.isFinite(hour.rain));
+  const best = valid.reduce((choice, hour) => !choice || misery(hour) < misery(choice) ? hour : choice, null);
+  const strip = byId('hours');
+  strip.replaceChildren(...hours.map((hour, index) => {
+    const item = element('li', hour.time);
+    const rain = element('span', metric(hour.rain, '%'));
+    const previousRain = index ? hours[index - 1].rain : currentRain;
+    const jump = Number.isFinite(previousRain) ? hour.rain - previousRain : 0;
+    if (hour.rain >= 60 || jump >= 25) rain.className = 'spike';
+    rain.setAttribute('aria-label', `Rain chance ${rain.textContent}`);
+    item.append(element('strong', temperature(hour.temperature, unit).replace(unit, '')), rain);
+    if (hour === best) item.className = 'best';
+    return item;
+  }));
+  if (!best) {
+    show('window', 'Hourly outlook unavailable.');
+    return;
+  }
+  const end = String((Number(best.time.slice(0, 2)) + 1) % 24).padStart(2, '0') + best.time.slice(2);
+  const day = best.time <= time ? ' tomorrow' : '';
+  byId('window').replaceChildren('Least Terrible Window to Go Outside · ',
+    element('strong', `${best.time}–${end}${day}`));
+}
+
+function renderBattle() {
+  if (byId('battle').hidden || !opponent || !latest) return;
+  const scores = byId('scores');
+  const same = placeKey(latest.place) === placeKey(opponent.place);
+  if (same) {
+    scores.replaceChildren();
+    show('battle-verdict', 'That’s the same place. Pick another opponent.');
+    return;
+  }
+  const reports = [latest, opponent];
+  const points = reports.map(report => misery(report.weather));
+  const worst = Math.max(...points);
+  const tie = points[0] === points[1];
+  const names = reports.map(({ place }) => latest.place.name === opponent.place.name
+    ? `${place.name}, ${place.region}` : place.name);
+  scores.replaceChildren(...reports.map(({ place, weather }, i) => {
+    const city = element('section', '');
+    if (!tie && points[i] === worst) city.className = 'worse';
+    city.append(
+      element('h3', place.name),
+      element('small', `${place.region} · ${weather.demo ? 'Demo' : 'Live'}`),
+      element('strong', temperature(weather.temperature, unit)),
+      element('p', conditionName(weather.code)),
+      element('p', `Feels like ${temperature(weather.feels, unit)}`),
+      element('p', `Rain ${metric(weather.rain, '%')} · UV ${metric(weather.uv)}`),
+      element('p', `Gusts ${speed(weather.gust, unit)}`),
+      element('b', `${points[i].toFixed(1)} misery points`),
+    );
+    return city;
+  }));
+  show('battle-verdict', tie ? 'A draw. Shared custody of the misery.' :
+    `${names[points.indexOf(worst)]} has it worse today by ${Math.abs(points[0] - points[1]).toFixed(1)} misery points.`);
 }
 
 function render() {
+  unitButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.unit === unit)));
+  show('degree', `°${unit}`);
   if (!latest) return;
-  const { place, weather } = latest;
-  const roast = roastWeather(weather, level);
+  card = makeCard(latest);
+  const { weather, place } = latest;
+  const { roast } = card;
   document.body.dataset.theme = roast.theme;
-  show('source', sourceLabel(place, weather));
-  show('place', place.name);
-  show('region', place.region);
-  show('temperature', metric(weather.temperature));
-  show('condition', conditionName(weather.code));
-  show('feels', Number.isFinite(weather.feels) ? `Feels like ${metric(weather.feels, '°C')}` : '');
-  show('humidity', metric(weather.humidity, '%'));
-  show('wind', metric(weather.wind, ' km/h'));
-  byId('wind').title = Number.isFinite(weather.gust) ? `Gusts up to ${metric(weather.gust, ' km/h')}` : '';
-  show('rain', metric(weather.rain, '%'));
-  show('uv', metric(weather.uv));
-  show('roast', roast.line);
-  show('roast-detail', roast.detail);
+  drawMascot(byId('mascot'), roast.theme);
+  show('source', card.source);
+  show('place', card.name);
+  show('region', card.region);
+  show('temperature', card.temp.slice(0, -2));
+  show('condition', card.condition);
+  show('feels', card.feels);
+  const ids = ['humidity', 'wind', 'rain', 'uv'];
+  card.metrics.forEach(([, value], i) => show(ids[i], value));
+  byId('wind').title = Number.isFinite(weather.gust) ? `Gusts up to ${speed(weather.gust, unit)}` : '';
+  renderRoast();
   show('verdict', roast.verdict);
-  byId('advice').replaceChildren(...roast.advice.map(text => {
-    const item = document.createElement('li');
-    item.textContent = text;
-    return item;
-  }));
+  byId('advice').replaceChildren(...roast.advice.map(text => element('li', text)));
   for (const button of cityButtons) {
-    button.setAttribute('aria-pressed', String(button.textContent === place.name));
+    button.setAttribute('aria-pressed', String(button.textContent === placeKey(place)));
   }
+  for (const button of byId('recent').children) {
+    button.setAttribute('aria-pressed', String(button.dataset.placeKey === placeKey(place)));
+  }
+  renderTimeline(weather);
+  renderBattle();
+  for (const id of ['copy', 'download', 'reroll', 'compare']) byId(id).disabled = false;
+}
+
+function renderRoast() {
+  show('roast', card.roast.line);
+  show('roast-detail', card.roast.detail);
   show('share-status', '');
-  show('report-status', `${place.name}. ${sourceLabel(place, weather)}. ${roast.line}`);
-  byId('copy').disabled = false;
-  byId('download').disabled = false;
+  show('report-status', `${card.name}. ${card.source}. ${card.roast.line}`);
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    animation?.cancel();
-    animation = byId('report').animate([
-      { opacity: .62, transform: 'translateY(4px)' },
-      { opacity: 1, transform: 'translateY(0)' },
-    ], { duration: 220, easing: 'ease-out' });
+    byId('roast').animate([{ opacity: .55, transform: 'translateY(3px)' }, { opacity: 1 }], { duration: 180 });
   }
 }
 
-async function loadWeather(getForecast, status) {
-  const request = ++activeRequest;
-  show('request-status', status);
+function changeRoast() {
+  if (!latest) return;
+  card.roast = roastWeather(latest.weather, level, roll, unit);
+  renderRoast();
+}
+
+function forecastFor(selection) {
+  return typeof selection === 'string' ? weatherForCity(selection) : weatherForPlace(selection);
+}
+
+async function selectCity(selection, save = true) {
+  const request = ++primaryRequest;
+  byId('city').value = '';
+  show('request-status', selection ? 'Checking the forecast…' : 'Finding your location…');
   byId('report').setAttribute('aria-busy', 'true');
   try {
-    const result = await getForecast();
-    if (request !== activeRequest) return;
+    const result = await (selection ? forecastFor(selection) : locate());
+    if (request !== primaryRequest) return;
     latest = result;
+    roll = 0;
+    if (save && selection) remember(result.place);
     show('request-status', result.weather.demo ? 'Live weather unavailable. Showing a demo forecast.' : '');
+    byId('hours').scrollLeft = 0;
     render();
   } catch (error) {
-    if (request === activeRequest) show('request-status', error.message || 'Weather is unavailable. Try again.');
+    if (request === primaryRequest) show('request-status', error.message);
   } finally {
-    if (request === activeRequest) byId('report').removeAttribute('aria-busy');
+    if (request === primaryRequest) byId('report').removeAttribute('aria-busy');
   }
-}
-
-function loadCity(city) {
-  if (city) loadWeather(() => weatherForCity(city), `Checking the forecast for ${city}…`);
 }
 
 function locate() {
-  if (!navigator.geolocation) throw new Error('Location is unavailable here. Use city search or open the app over HTTPS.');
+  if (!navigator.geolocation) throw new Error('Location is unavailable here. Try city search or open the app over HTTPS.');
   return new Promise((resolve, reject) => {
     navigator.geolocation.getCurrentPosition(({ coords }) => {
-      resolve(coords);
+      resolve(weatherForCoordinates(coords.latitude, coords.longitude));
     }, error => {
       const message = error.code === 1 ? 'Location permission was denied. You can still search for a city.'
         : 'Your location couldn’t be determined. Try again or search for a city.';
@@ -96,170 +291,84 @@ function locate() {
   });
 }
 
-byId('search-form').addEventListener('submit', event => {
-  event.preventDefault();
-  const query = byId('city').value.trim();
-  if (!query) {
-    show('request-status', 'Enter a city name to search.');
-    return;
+async function selectRival(selection, save = true) {
+  const request = ++rivalRequest;
+  byId('rival').value = '';
+  opponent = null;
+  show('scores', '');
+  show('battle-verdict', '');
+  show('battle-status', 'Checking the opposition…');
+  try {
+    const result = await forecastFor(selection);
+    if (request !== rivalRequest) return;
+    opponent = result;
+    show('battle-status', '');
+    if (save) remember(result.place);
+    renderBattle();
+  } catch (error) {
+    if (request === rivalRequest) show('battle-status', error.message);
   }
-  loadCity(query);
-});
-
-for (const button of cityButtons) {
-  button.addEventListener('click', () => {
-    byId('city').value = '';
-    loadCity(button.textContent);
-  });
 }
 
-byId('locate').addEventListener('click', () => {
-  byId('city').value = '';
-  loadWeather(async () => {
-    const { latitude, longitude } = await locate();
-    return weatherForCoordinates(latitude, longitude);
-  }, 'Finding your location and checking the forecast…');
-});
+function toggleBattle() {
+  const battle = byId('battle');
+  battle.hidden = !battle.hidden;
+  byId('compare').setAttribute('aria-expanded', String(!battle.hidden));
+  if (battle.hidden) {
+    rivalRequest++;
+    byId('compare').focus();
+    return;
+  }
+  if (opponent) renderBattle();
+  else selectRival(latest.place.name === 'London' ? 'Lagos' : 'London', false);
+  byId('rival').focus({ preventScroll: true });
+  battle.scrollIntoView({ block: 'nearest' });
+}
 
+setupSearch(byId('city'), byId('suggestions'), selectCity);
+setupSearch(byId('rival'), byId('rival-results'), selectRival);
+for (const button of cityButtons) {
+  button.addEventListener('click', () => selectCity(button.textContent));
+  const rival = element('button', button.textContent);
+  rival.addEventListener('click', () => selectRival(button.textContent));
+  byId('opponents').append(rival);
+}
+
+byId('locate').addEventListener('click', () => selectCity(null));
+byId('compare').addEventListener('click', toggleBattle);
+byId('close-battle').addEventListener('click', toggleBattle);
+byId('reroll').addEventListener('click', () => {
+  roll++;
+  changeRoast();
+});
+unitButtons.forEach(button => button.addEventListener('click', () => {
+  unit = button.dataset.unit;
+  render();
+}));
 document.querySelectorAll('input[name="level"]').forEach(input => {
   input.addEventListener('change', () => {
     level = input.value;
-    render();
+    changeRoast();
   });
 });
 
-function wrapText(text, context, width) {
-  const lines = [];
-  let line = '';
-  for (const word of text.split(/\s+/)) {
-    const next = line ? `${line} ${word}` : word;
-    if (line && context.measureText(next).width > width) {
-      lines.push(line);
-      line = word;
-    } else {
-      line = next;
-    }
-  }
-  if (line) lines.push(line);
-  return lines;
-}
-
-function createCard({ place, weather }, roast) {
-  const canvas = document.createElement('canvas');
-  const context = canvas.getContext('2d');
-  const theme = themes[roast.theme];
-  const width = 960;
-  const inset = 56;
-  const available = width - 2 * inset;
-
-  function block(text, font, lineHeight, color) {
-    context.font = font;
-    return { lines: wrapText(text, context, available), font, lineHeight, color };
-  }
-
-  const title = block(place.name, 'bold 72px Georgia', 75, '#231d19');
-  const region = block(place.region, '25px system-ui', 31, '#231d19');
-  const heading = block(`“${roast.line}”`, 'bold 47px Georgia', 54, '#231d19');
-  const detail = block(roast.detail, '26px system-ui', 34, '#63524a');
-  const advice = roast.advice.map(text => block(`✓  ${text}`, '23px system-ui', 31, '#231d19'));
-  const heightOf = part => part.lines.length * part.lineHeight;
-  const split = 131 + heightOf(title) + heightOf(region) + 114;
-  canvas.width = width;
-  canvas.height = split + 222 + heightOf(heading) + heightOf(detail)
-    + advice.reduce((height, part) => height + heightOf(part) + 6, 0);
-  context.textBaseline = 'top';
-
-  function print(text, x, y, font, color) {
-    context.font = font;
-    context.fillStyle = color;
-    context.fillText(text, x, y);
-  }
-
-  function printBlock(part, y) {
-    for (const line of part.lines) {
-      print(line, inset, y, part.font, part.color);
-      y += part.lineHeight;
-    }
-    return y;
-  }
-
-  context.fillStyle = '#fffcf5';
-  context.fillRect(0, 0, width, canvas.height);
-  context.fillStyle = theme.banner;
-  context.fillRect(0, 0, width, split);
-  print('DRAMATIC WEATHER ROASTER', inset, 39, 'bold 25px system-ui', '#231d19');
-  print(sourceLabel(place, weather), inset, 84, 'bold 20px system-ui', theme.accent);
-  let y = printBlock(title, 126);
-  y = printBlock(region, y);
-  print(metric(weather.temperature, '°C'), inset, y + 5, 'bold 52px Georgia', '#231d19');
-  const condition = [conditionName(weather.code),
-    Number.isFinite(weather.feels) ? `Feels like ${metric(weather.feels, '°C')}` : ''].filter(Boolean);
-  print(condition.join('  ·  '), inset, y + 67, '24px system-ui', '#231d19');
-
-  const metrics = [
-    `Humidity ${metric(weather.humidity, '%')}`,
-    `Wind ${metric(weather.wind, ' km/h')}`,
-    `Rain ${metric(weather.rain, '%')}`,
-    `UV ${metric(weather.uv)}`,
-  ];
-  print(metrics.join('  ·  '), inset, split + 24, 'bold 23px system-ui', '#231d19');
-  print('THE ROAST', inset, split + 73, 'bold 20px system-ui', theme.accent);
-  y = printBlock(heading, split + 106);
-  y = printBlock(detail, y + 6);
-  print(`SHOULD YOU LEAVE YOUR HOUSE?  ${roast.verdict}`, inset, y + 14, 'bold 19px system-ui', theme.accent);
-  y += 49;
-  for (const part of advice) y = printBlock(part, y) + 6;
-  print('Weather data by Open-Meteo', inset, y + 12, '17px system-ui', '#63524a');
-
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(blob => {
-      if (blob) resolve(blob);
-      else reject(new Error('PNG creation failed'));
-    }, 'image/png');
-  });
-}
-
-function roastText({ place, weather }, roast) {
-  return [
-    `${place.name} · ${metric(weather.temperature, '°C')} · ${sourceLabel(place, weather)}`,
-    roast.line, roast.detail, `Should you leave your house? ${roast.verdict}.`,
-    ...roast.advice, 'Dramatic Weather Roaster · Weather data by Open-Meteo',
-  ].join('\n');
-}
-
 byId('copy').addEventListener('click', async () => {
-  const report = latest;
-  const roast = roastWeather(report.weather, level);
   try {
-    if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) throw new Error('Image clipboard unavailable');
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': createCard(report, roast) })]);
-    show('share-status', 'Roast image copied.');
+    await navigator.clipboard.writeText(roastText(card));
+    show('share-status', 'Roast text copied.');
   } catch {
-    try {
-      await navigator.clipboard.writeText(roastText(report, roast));
-      show('share-status', 'Roast copied as text.');
-    } catch {
-      show('share-status', 'Clipboard unavailable. You can still download the roast image.');
-    }
+    show('share-status', 'Clipboard unavailable. You can still download the roast image.');
   }
 });
 
 byId('download').addEventListener('click', async () => {
-  const report = latest;
-  const roast = roastWeather(report.weather, level);
   try {
-    const blob = await createCard(report, roast);
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    const name = report.place.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
-    link.download = `${name || 'weather'}-roast.png`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    show('share-status', 'Roast image downloaded.');
+    await downloadCard(card);
+    show('share-status', 'Roast card downloaded.');
   } catch {
     show('share-status', 'Couldn’t create the roast image. Please try again.');
   }
 });
 
-loadCity('Lagos');
+renderRecent();
+selectCity('Lagos', false);

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f8f4ea">
+  <meta name="description" content="Real weather, unnecessary commentary. Get a brutally honest forecast for your city.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='13' fill='%23f9c641'/%3E%3Cpath d='m35 9-17 26h12l-2 20 19-28H34z' fill='%23231d19'/%3E%3C/svg%3E">
+  <title>Dramatic Weather Roaster</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body data-theme="heat">
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="./"><span class="brand-icon" aria-hidden="true">ϟ</span> Dramatic Weather Roaster</a>
+      <span class="edition">THE FORECAST, WITH FEELINGS.</span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="intro">
+      <p class="eyebrow intro-kicker"><span aria-hidden="true"></span> THE PETTY WEATHER REPORT</p>
+      <h1>The weather is <em>personal.</em></h1>
+      <p>Real weather. Unnecessary commentary. Get roasted by your own forecast.</p>
+    </div>
+
+    <div class="dashboard">
+      <aside class="controls" aria-label="Forecast controls">
+        <section class="panel search-panel" aria-labelledby="search-heading">
+          <h2 id="search-heading">Pick your city</h2>
+          <form id="search-form" role="search">
+            <label class="sr-only" for="city">City name</label>
+            <div class="search-row">
+              <input id="city" type="search" placeholder="Search a city…" autocomplete="off" maxlength="100" required>
+              <button class="search-button" type="submit" aria-label="Search">
+                <span class="search-icon" aria-hidden="true"></span>
+              </button>
+            </div>
+          </form>
+          <p class="eyebrow control-label">QUICK PICKS</p>
+          <div class="cities" id="cities">
+            <button type="button" aria-pressed="true">Lagos</button>
+            <button type="button" aria-pressed="false">London</button>
+            <button type="button" aria-pressed="false">New York</button>
+            <button type="button" aria-pressed="false">Tokyo</button>
+            <button type="button" aria-pressed="false">Dubai</button>
+          </div>
+          <button class="location-button" id="locate" type="button"><span aria-hidden="true">◎</span> Roast My Exact Location</button>
+          <p class="request-status" id="request-status" role="status"></p>
+        </section>
+        <section class="panel level-panel" aria-labelledby="level-heading">
+          <h2 id="level-heading">Roast Level</h2>
+          <fieldset>
+            <legend class="sr-only">Roast Level</legend>
+            <label><input type="radio" name="level" value="mild"><span class="radio-dot"></span><span>Mildly Judgmental</span></label>
+            <label><input type="radio" name="level" value="brutal" checked><span class="radio-dot"></span><span>Brutally Honest</span></label>
+            <label><input type="radio" name="level" value="unhinged"><span class="radio-dot"></span><span>Unhinged Meteorologist</span></label>
+          </fieldset>
+        </section>
+      </aside>
+
+      <div class="report" id="report">
+        <article class="weather-card panel" aria-labelledby="place">
+          <div class="hero">
+            <div class="hero-copy">
+              <p class="eyebrow report-label"><i></i><span id="source">LOADING WEATHER</span></p>
+              <h2 id="place">Lagos</h2>
+              <p class="region" id="region">Nigeria</p>
+              <div class="temperature"><span id="temperature">—</span><span class="degree">°C</span></div>
+              <p class="condition"><strong id="condition">Checking the forecast</strong><span id="feels"></span></p>
+            </div>
+            <div class="weather-art" aria-hidden="true">
+              <div class="orb">
+                <span class="eye eye-left"></span><span class="eye eye-right"></span><span class="mouth"></span>
+              </div>
+              <div class="art-cloud"><b></b><b></b><b></b></div>
+              <div class="art-rain"><b></b><b></b><b></b></div>
+              <span class="spark spark-top">✦</span><span class="spark spark-bottom">✧</span>
+            </div>
+          </div>
+          <dl class="metrics">
+            <div><dt>HUMIDITY</dt><dd id="humidity">—</dd></div>
+            <div><dt>WIND</dt><dd id="wind">—</dd></div>
+            <div><dt>RAIN CHANCE</dt><dd id="rain">—</dd></div>
+            <div><dt>UV INDEX</dt><dd id="uv">—</dd></div>
+          </dl>
+          <div class="roast">
+            <p class="eyebrow roast-label"><span aria-hidden="true">✷</span> THE ROAST</p>
+            <blockquote id="roast">The atmosphere is preparing a statement.</blockquote>
+            <p id="roast-detail"></p>
+          </div>
+        </article>
+
+        <section class="panel checklist" aria-labelledby="checklist-heading">
+          <div class="checklist-heading">
+            <h2 id="checklist-heading">Sarcastic Survival Checklist</h2>
+            <span class="verdict" id="verdict">VERDICT PENDING</span>
+          </div>
+          <p class="eyebrow verdict-label">SHOULD YOU LEAVE YOUR HOUSE?</p>
+          <ul id="advice"></ul>
+        </section>
+
+        <div class="sharing">
+          <button id="copy" type="button" disabled><span aria-hidden="true">▢</span> Copy Roast Card</button>
+          <button id="download" type="button" disabled><span aria-hidden="true">↓</span> Download Roast Image</button>
+        </div>
+        <p class="share-status" id="share-status" role="status"></p>
+        <p class="sr-only" id="report-status" role="status"></p>
+      </div>
+    </div>
+  </main>
+
+  <footer class="wrap footer"><span>Dramatic Weather Roaster</span><a href="https://open-meteo.com/">Weather data by Open-Meteo ↗</a></footer>
+</body>
+</html>
